@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #fff;
+      font-family: "Courier New", Consolas, monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      cursor: pointer;
+    }
+    #replay {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #ccc;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 6px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      opacity: 0.35;
+      transition: opacity 0.2s;
+    }
+    #replay:hover { opacity: 1; color: #fff; }
+    #fallback {
+      display: none;
+      text-align: center;
+      padding: 24px;
+      max-width: 420px;
+      line-height: 1.6;
+      color: #bbb;
+      font-size: 14px;
+    }
+    #fallback button {
+      margin-top: 14px;
+      background: #fff;
+      color: #000;
+      border: none;
+      padding: 8px 16px;
+      font-family: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen" title="Click to replay"></canvas>
+  <button id="replay">REPLAY</button>
+
+  <div id="fallback">
+    <p>Couldn't auto-load <strong>eyes.jpg</strong>.<br>Make sure it's in the same folder and opened via a URL, or select the photo manually:</p>
+    <input type="file" id="fileInput" accept="image/*" hidden />
+    <button id="pickBtn">Select Photo</button>
+  </div>
+
+  <script>
+    // --- Settings ---
+    const IMAGE_FILE = "eyes.jpg"; // Change if your photo has a different filename (e.g., "IMG_3178.jpeg")
+    const COLS = 150;              // Higher = finer detail (try 110–180)
+    const CONTRAST = 1.6;          // Boosts contrast so eyes, lashes, and brows pop
+    const BLACK_CUTOFF = 32;       // Darker areas stay pure black
+    const LINE_DELAY_MS = 28;      // Reveal speed (ms per row)
+    const LIVE_SHIMMER = true;     // Gently flips a few 0s/1s after reveal
+
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d");
+    const replayBtn = document.getElementById("replay");
+    const fallback = document.getElementById("fallback");
+    const fileInput = document.getElementById("fileInput");
+
+    const CHAR_RATIO = 1.45;
+    let grid = [];
+    let rows = 0;
+    let imgAspect = 0.5;
+    let cellW = 8;
+    let cellH = 11.6;
+    let revealedRows = 0;
+    let lastStepTime = 0;
+    let lastShimmerTime = 0;
+    let animId = null;
+
+    function buildGrid(img) {
+      imgAspect = img.height / img.width;
+      rows = Math.max(12, Math.round((imgAspect * COLS) / CHAR_RATIO));
+
+      const off = document.createElement("canvas");
+      off.width = COLS;
+      off.height = rows;
+      const octx = off.getContext("2d");
+      octx.drawImage(img, 0, 0, COLS, rows);
+
+      const { data } = octx.getImageData(0, 0, COLS, rows);
+      const lumas = new Float32Array(COLS * rows);
+      const sorted = [];
+
+      for (let i = 0; i < COLS * rows; i++) {
+        const idx = i * 4;
+        const l = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+        lumas[i] = l;
+        sorted.push(l);
+      }
+
+      // Auto-contrast (2% clip)
+      sorted.sort((a, b) => a - b);
+      const lo = sorted[Math.floor(sorted.length * 0.02)];
+      const hi = sorted[Math.floor(sorted.length * 0.98)] || 255;
+      const span = Math.max(1, hi - lo);
+
+      grid = [];
+      for (let r = 0; r < rows; r++) {
+        const rowArr = [];
+        for (let c = 0; c < COLS; c++) {
+          let v = ((lumas[r * COLS + c] - lo) / span) * 255;
+          v = (v - 128) * CONTRAST + 128;
+          v = Math.max(0, Math.min(255, v));
+
+          if (v < BLACK_CUTOFF) {
+            rowArr.push(null);
+          } else {
+            const g = Math.round(Math.pow(v / 255, 1.15) * 255);
+            rowArr.push({ bit: Math.random() < 0.5 ? "0" : "1", gray: g });
+          }
+        }
+        grid.push(rowArr);
+      }
+
+      fallback.style.display = "none";
+      canvas.style.display = "block";
+      resizeCanvas();
+      startAnimation();
+    }
+
+    function resizeCanvas() {
+      if (!rows) return;
+      const maxW = Math.min(window.innerWidth * 0.94, 1280);
+      const maxH = window.innerHeight * 0.88;
+
+      cellW = Math.min(maxW / COLS, maxH / (rows * CHAR_RATIO));
+      cellH = cellW * CHAR_RATIO;
+
+      const dpr = window.devicePixelRatio || 1;
+      const displayW = Math.floor(COLS * cellW);
+      const displayH = Math.floor(rows * cellH);
+
+      canvas.style.width = displayW + "px";
+      canvas.style.height = displayH + "px";
+      canvas.width = Math.floor(displayW * dpr);
+      canvas.height = Math.floor(displayH * dpr);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = `bold ${Math.max(5, cellH * 0.92)}px "Courier New", Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      drawFrame();
+    }
+
+    function drawFrame() {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, COLS * cellW, rows * cellH);
+
+      const limit = Math.min(revealedRows, rows);
+      for (let r = 0; r < limit; r++) {
+        const isLeading = r === limit - 1 && limit < rows;
+        const y = (r + 0.5) * cellH;
+        const row = grid[r];
+
+        for (let c = 0; c < COLS; c++) {
+          const cell = row[c];
+          if (!cell) continue;
+          const v = isLeading ? Math.min(255, cell.gray + 80) : cell.gray;
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillText(cell.bit, (c + 0.5) * cellW, y);
+        }
+      }
+    }
+
+    function loop(ts) {
+      let dirty = false;
+
+      if (revealedRows < rows) {
+        if (ts - lastStepTime >= LINE_DELAY_MS) {
+          revealedRows++;
+          lastStepTime = ts;
+          dirty = true;
+        }
+      } else if (LIVE_SHIMMER && ts - lastShimmerTime >= 90) {
+        // Flip ~1.5% of visible digits for a live binary effect
+        for (let i = 0; i < Math.floor(COLS * rows * 0.015); i++) {
+          const r = Math.floor(Math.random() * rows);
+          const c = Math.floor(Math.random() * COLS);
+          if (grid[r][c]) {
+            grid[r][c].bit = grid[r][c].bit === "0" ? "1" : "0";
+          }
+        }
+        lastShimmerTime = ts;
+        dirty = true;
+      }
+
+      if (dirty) drawFrame();
+      animId = requestAnimationFrame(loop);
+    }
+
+    function startAnimation() {
+      if (animId) cancelAnimationFrame(animId);
+      revealedRows = 0;
+      lastStepTime = 0;
+      animId = requestAnimationFrame(loop);
+    }
+
+    function loadSource(src) {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          buildGrid(img);
+        } catch {
+          fallback.style.display = "block";
+          canvas.style.display = "none";
+        }
+      };
+      img.onerror = () => {
+        fallback.style.display = "block";
+        canvas.style.display = "none";
+      };
+      img.src = src;
+    }
+
+    replayBtn.addEventListener("click", startAnimation);
+    canvas.addEventListener("click", startAnimation);
+    window.addEventListener("resize", resizeCanvas);
+    document.getElementById("pickBtn").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (file) loadSource(URL.createObjectURL(file));
+    });
+
+    loadSource(IMAGE_FILE);
+  </script>
+</body>
+</html>
