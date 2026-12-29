@@ -63,19 +63,19 @@
   <button id="replay">REPLAY</button>
 
   <div id="fallback">
-    <p>Couldn't auto-load <strong>eyes.jpg</strong>.<br>Make sure it's in the same folder and opened via a URL, or select the photo manually:</p>
+    <p>Couldn't auto-load <strong>eyes.jpg</strong>.<br>:</p>
     <input type="file" id="fileInput" accept="image/*" hidden />
     <button id="pickBtn">Select Photo</button>
   </div>
 
   <script>
-    // --- Settings ---
-    const IMAGE_FILE = "eyes.jpg"; // Change if your photo has a different filename (e.g., "IMG_3178.jpeg")
-    const COLS = 150;              // Higher = finer detail (try 110–180)
-    const CONTRAST = 1.6;          // Boosts contrast so eyes, lashes, and brows pop
-    const BLACK_CUTOFF = 32;       // Darker areas stay pure black
-    const LINE_DELAY_MS = 28;      // Reveal speed (ms per row)
-    const LIVE_SHIMMER = true;     // Gently flips a few 0s/1s after reveal
+    
+    const IMAGE_FILE = "eyes.jpg"; 
+    const COLS = 150;              
+    const CONTRAST = 1.6;          
+    const BLACK_CUTOFF = 32;       
+    const LINE_DELAY_MS = 28;      
+    const LIVE_SHIMMER = true;    
 
     const canvas = document.getElementById("screen");
     const ctx = canvas.getContext("2d");
@@ -199,7 +199,7 @@
           dirty = true;
         }
       } else if (LIVE_SHIMMER && ts - lastShimmerTime >= 90) {
-        // Flip ~1.5% of visible digits for a live binary effect
+    
         for (let i = 0; i < Math.floor(COLS * rows * 0.015); i++) {
           const r = Math.floor(Math.random() * rows);
           const c = Math.floor(Math.random() * COLS);
